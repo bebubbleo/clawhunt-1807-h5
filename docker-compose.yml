@@ -1,0 +1,7 @@
+services:
+  rider-h5:
+    build: .
+    ports:
+      - "1807:1807"
+    environment:
+      PORT: "1807"

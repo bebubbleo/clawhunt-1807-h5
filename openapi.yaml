@@ -1,0 +1,176 @@
+openapi: 3.0.3
+info:
+  title: 骑手招聘求职者端 H5 Mock API（ClawHunt 1807）
+  version: 1.0.0
+  description: >
+    Python 标准库 http.server 提供的 mock 接口。渠道入口为页面 URL 参数
+    source_channel（例：/?source_channel=poster-qr）。全部数据为演示 mock，
+    会话保存在内存，重启即清空。
+servers:
+  - url: http://127.0.0.1:1807
+paths:
+  /:
+    get:
+      summary: H5 页面（同意→对话→政策→站点→预约→结果→我的信息）
+      parameters:
+        - name: source_channel
+          in: query
+          schema: {type: string}
+          description: 渠道来源，如 poster-qr / wechat-group，缺省 direct
+      responses: {'200': {description: HTML 页面}}
+  /api/health:
+    get:
+      summary: 健康检查
+      responses: {'200': {description: ok 与同意版本号}}
+  /api/consent:
+    post:
+      summary: 提交告知同意并创建会话（未同意返回 400，无法开始）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agreed]
+              properties:
+                source_channel: {type: string, example: poster-qr}
+                consent_version: {type: string, example: consent-v1.0}
+                agreed: {type: boolean, example: true}
+                agreed_at: {type: string, format: date-time}
+      responses:
+        '201': {description: 会话视图（session_id/progress/next_question/collected）}
+        '400': {description: 未勾选同意}
+  /api/session/{session_id}:
+    get:
+      summary: 查看会话 / 断网重连与刷新后恢复进度
+      parameters: [{$ref: '#/components/parameters/SessionId'}]
+      responses:
+        '200': {description: 会话视图}
+        '404': {description: 会话不存在或已删除}
+    delete:
+      summary: 撤回授权并删除会话及其预约（前端同时清空 localStorage）
+      parameters: [{$ref: '#/components/parameters/SessionId'}]
+      responses: {'200': {description: deleted=true}, '404': {description: 不存在}}
+  /api/session/{session_id}/answer:
+    post:
+      summary: 回答当前问题（7 项状态机：称呼/出生年月/意向区域/岗位意向/车辆/到岗时间/配送经验）
+      parameters: [{$ref: '#/components/parameters/SessionId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                field: {type: string, description: 可选，须与当前问题一致}
+                value: {type: string, example: 南山区}
+      responses:
+        '200': {description: 更新后的会话视图（含 progress x/7 与 next_question）}
+        '400': {description: 顺序错误/格式错误/选项外的值/已完成}
+        '404': {description: 会话不存在}
+  /api/policy/ask:
+    post:
+      summary: 政策问答（返回出处标签与免责声明）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties: {question: {type: string, example: 工资怎么算？}}
+      responses:
+        '200': {description: '{question, answer, source, disclaimer}'}
+        '400': {description: 问题为空}
+  /api/stations:
+    get:
+      summary: 站点推荐（距离/在招人数/可约时段/站长虚拟号）
+      parameters:
+        - name: region
+          in: query
+          schema: {type: string, example: 南山区}
+      responses: {'200': {description: '{stations: [...]}，按距离升序'}}
+  /api/appointments:
+    post:
+      summary: 选时段预约到站
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [session_id, station_id, slot]
+              properties:
+                session_id: {type: string}
+                station_id: {type: string, example: st-nanshan-01}
+                slot: {type: string, example: '明天 09:00'}
+      responses:
+        '201': {description: 预约结果（含导航占位/到站须知/虚拟号）}
+        '400': {description: 站点或时段不可约}
+        '404': {description: 会话不存在}
+  /api/appointments/{appointment_id}/reschedule:
+    post:
+      summary: 改约
+      parameters:
+        - name: appointment_id
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {slot: {type: string, example: '明天 14:00'}}
+      responses: {'200': {description: 改约后的预约}, '400': {description: 时段不可约/已取消}}
+  /api/appointments/{appointment_id}/cancel:
+    post:
+      summary: 取消预约
+      parameters:
+        - name: appointment_id
+          in: path
+          required: true
+          schema: {type: string}
+      responses: {'200': {description: 已取消的预约}, '400': {description: 已取消不可重复操作}}
+  /api/session/{session_id}/profile:
+    patch:
+      summary: 更正我的信息（字段须合法，选项字段须在选项内）
+      parameters: [{$ref: '#/components/parameters/SessionId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fields:
+                  type: object
+                  additionalProperties: {type: string}
+                  example: {region: 福田区}
+      responses: {'200': {description: 更新后的会话视图}, '400': {description: 字段非法}}
+  /api/session/{session_id}/export:
+    get:
+      summary: 下载信息副本（JSON，Content-Disposition attachment）
+      parameters: [{$ref: '#/components/parameters/SessionId'}]
+      responses: {'200': {description: 个人信息 JSON 文件}}
+  /api/human:
+    post:
+      summary: 转人工 / 联系人工
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                session_id: {type: string, nullable: true}
+                reason: {type: string}
+      responses: {'201': {description: '{ticket_id, phone, message}'}}
+components:
+  parameters:
+    SessionId:
+      name: session_id
+      in: path
+      required: true
+      schema: {type: string}
